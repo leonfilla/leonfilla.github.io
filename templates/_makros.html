@@ -11,6 +11,7 @@
     {% if zeige_bereich %}<span>{{ r.bereich_info.name }}</span>{% endif %}
     {% if r.version %}<span>{{ r.version }}</span>{% endif %}
     {% if r.variante and r.variante not in r.titel %}<span>{{ r.variante }}</span>{% endif %}
+    {% if r.gekocht %}<span class="gekocht-marke" title="So oft gekocht">{{ r.gekocht }}× gekocht</span>{% endif %}
     {% if r.gesichtet is sameas false %}<span class="marke-neu" title="Beim Aufteilen entstanden, noch nicht gesichtet">ungesichtet</span>{% endif %}
     {{ status(r) }}
   </span>

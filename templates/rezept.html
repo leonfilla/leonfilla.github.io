@@ -19,6 +19,14 @@
     {% if r.datum %}<span class="marke leise">{{ r.datum|datum }}</span>{% endif %}
   </p>
   {% if r.fokus %}<p class="fokus">{{ r.fokus }}</p>{% endif %}
+  <div class="kochzaehler" data-zaehler data-key="{{ r.bereich }}/{{ r.slug }}" data-n="{{ r.gekocht }}" data-zuletzt="{{ r.zuletzt or '' }}" data-build="{{ build_ms }}">
+    <span class="kz-label">Gekocht</span>
+    <button type="button" class="kz-knopf" data-kz="-1" aria-label="Einmal weniger gekocht">−</button>
+    <span class="kz-zahl" data-kz-zahl aria-live="polite">{{ r.gekocht }}×</span>
+    <button type="button" class="kz-knopf kz-plus" data-kz="1" aria-label="Heute gekocht">+</button>
+    <span class="kz-info leise" data-kz-info>{% if r.zuletzt %}zuletzt {{ r.zuletzt|datum }}{% endif %}</span>
+    <button type="button" class="kz-sync leise" data-kz-sync hidden></button>
+  </div>
 </header>
 
 {{ hinweise(r.hinweise) }}

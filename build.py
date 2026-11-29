@@ -384,6 +384,13 @@ def lade():
 
 
 def verknuepfe(ctx):
+    # Kochzähler: content/gekocht.json, Schlüssel "<bereich>/<slug>"
+    pfad = CONTENT / "gekocht.json"
+    gekocht = json.loads(pfad.read_text(encoding="utf-8")) if pfad.exists() else {}
+    for r in ctx["rezepte"]:
+        g = gekocht.get(f"{r['bereich']}/{r['slug']}") or {}
+        r["gekocht"] = int(g.get("n") or 0)
+        r["zuletzt"] = g.get("zuletzt")
     linien = {}
     for r in ctx["rezepte"]:
         # Explizite Linien gelten bereichsübergreifend (verschobene Geschwister bleiben verknüpft)
@@ -432,7 +439,7 @@ def suchindex(ctx):
             bohne.get("roesterei"), bohne.get("herkunft"), bohne.get("aufbereitung"),
             " ".join(r.get("tags") or []), " ".join(z.get("name", "") for z in r.get("zutaten") or [])]))
         eintraege.append({"t": r["titel"], "u": r["url"], "b": r["bereich_info"]["name"], "bid": r["bereich"],
-                          "s": r["status"], "v": r.get("veraltet", False), "q": text.lower()})
+                          "s": r["status"], "v": r.get("veraltet", False), "g": r.get("gekocht", 0), "q": text.lower()})
     for i in ctx["ideen"]:
         eintraege.append({"t": i["titel"], "u": i["url"], "b": i["bereich_info"]["name"] + " · Idee", "bid": i["bereich"],
                           "s": "idee", "q": (i["titel"] + " " + i["bereich_info"]["name"]).lower()})
@@ -465,7 +472,8 @@ def schreibe(ctx):
     env.filters["datum"] = lambda d: ".".join(reversed(str(d)[:10].split("-"))) if d else ""
     env.globals.update(ctx=ctx, STATUS=STATUS, MUSTER=MUSTER, jahr=dt.date.today().year,
                        stand=dt.datetime.now(ZoneInfo("Europe/Berlin")).strftime("%d.%m.%Y, %H:%M"),
-                       repo_edit="https://github.com/leonfilla/leonfilla.github.io/edit/main/")
+                       repo_edit="https://github.com/leonfilla/leonfilla.github.io/edit/main/",
+                       build_ms=int(dt.datetime.now().timestamp() * 1000))
 
     if OUT.exists():
         shutil.rmtree(OUT)

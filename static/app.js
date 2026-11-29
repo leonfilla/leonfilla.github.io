@@ -176,3 +176,105 @@
     hoch.addEventListener("click", () => scrollTo({ top: 0, behavior: "smooth" }));
   }
 })();
+
+/* ---------- Kochzähler ----------
+   Ohne Verbindung: Zählung nur in diesem Browser (localStorage).
+   Mit GitHub-Token (fine-grained, nur Contents: Read and write für dieses Repo): jede Änderung
+   wird als Commit in content/gekocht.json geschrieben und gilt dann auf allen Geräten. */
+(() => {
+  const el = document.querySelector("[data-zaehler]");
+  if (!el) return;
+  const REPO = "leonfilla/leonfilla.github.io", DATEI = "content/gekocht.json";
+  const key = el.dataset.key, build = +el.dataset.build;
+  const zahl = el.querySelector("[data-kz-zahl]"), info = el.querySelector("[data-kz-info]"), sync = el.querySelector("[data-kz-sync]");
+  const minus = el.querySelector('[data-kz="-1"]');
+  const ls = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+               set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
+               del(k) { try { localStorage.removeItem(k); } catch {} } };
+  const LK = "kz:" + key;
+  const heute = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  const fmt = (d) => d ? d.split("-").reverse().join(".") : "";
+  let stand = { n: +el.dataset.n || 0, zuletzt: el.dataset.zuletzt || "" };
+  const lokal = ls.get(LK);
+  if (lokal && lokal.t > build) stand = { n: lokal.n, zuletzt: lokal.zuletzt };
+  const token = () => (ls.get("kz:token") || "");
+
+  function zeige(text) {
+    zahl.textContent = stand.n + "×";
+    minus.disabled = stand.n <= 0;
+    info.textContent = text || (stand.zuletzt ? "zuletzt " + fmt(stand.zuletzt) : "");
+    sync.hidden = false;
+    sync.textContent = token() ? "synchronisiert" : "nur auf diesem Gerät · verbinden";
+  }
+  const b64dec = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g, "")), (c) => c.charCodeAt(0)));
+  const b64enc = (s) => { const b = new TextEncoder().encode(s); let x = ""; b.forEach((c) => (x += String.fromCharCode(c))); return btoa(x); };
+
+  async function schreibeRepo(delta, versuch = 0) {
+    const h = { Authorization: "Bearer " + token(), Accept: "application/vnd.github+json" };
+    const url = `https://api.github.com/repos/${REPO}/contents/${DATEI}`;
+    const r = await fetch(url + "?ref=main", { headers: h, cache: "no-store" });
+    if (!r.ok) throw new Error(r.status === 401 ? "Token ungültig" : "GitHub " + r.status);
+    const f = await r.json();
+    const daten = JSON.parse(b64dec(f.content) || "{}");
+    const e = daten[key] || { n: 0 };
+    e.n = Math.max(0, (e.n || 0) + delta);
+    if (delta > 0) e.zuletzt = heute();
+    if (e.n === 0) delete daten[key]; else daten[key] = e;
+    const sortiert = Object.fromEntries(Object.keys(daten).sort().map((k) => [k, daten[k]]));
+    const p = await fetch(url, { method: "PUT", headers: h, body: JSON.stringify({
+      message: `Gekocht: ${key} (${delta > 0 ? "+1" : "−1"} → ${e.n})`, sha: f.sha, branch: "main",
+      content: b64enc(JSON.stringify(sortiert, null, 1) + "\n") }) });
+    if (p.status === 409 && versuch < 2) return schreibeRepo(delta, versuch + 1);
+    if (!p.ok) throw new Error("GitHub " + p.status);
+    return e;
+  }
+
+  async function aendern(delta) {
+    if (delta < 0 && stand.n <= 0) return;
+    const vorher = { ...stand };
+    stand.n += delta;
+    if (delta > 0) stand.zuletzt = heute();
+    ls.set(LK, { ...stand, t: Date.now() });
+    zeige(token() ? "speichere …" : "");
+    if (!token()) return;
+    el.querySelectorAll(".kz-knopf").forEach((b) => (b.disabled = true));
+    try {
+      const e = await schreibeRepo(delta);
+      stand = { n: e.n, zuletzt: e.zuletzt || "" };
+      ls.set(LK, { ...stand, t: Date.now() });
+      zeige("gespeichert");
+      setTimeout(() => zeige(), 2000);
+    } catch (err) {
+      stand = vorher; ls.set(LK, { ...stand, t: Date.now() });
+      zeige("nicht gespeichert: " + err.message);
+    } finally { el.querySelectorAll(".kz-knopf").forEach((b) => (b.disabled = false)); minus.disabled = stand.n <= 0; }
+  }
+
+  function formular() {
+    if (el.querySelector(".kz-form")) return;
+    const f = document.createElement("form");
+    f.className = "kz-form";
+    f.innerHTML = token()
+      ? `<span>Zähler werden per GitHub-Token auf allen Geräten gespeichert.</span><div><button type="button" data-trennen>Token von diesem Gerät entfernen</button><button type="button" data-zu>Schließen</button></div>`
+      : `<span>Damit der Zähler auf allen Geräten gilt: einen fine-grained GitHub-Token anlegen (nur Repository <b>leonfilla.github.io</b>, Berechtigung <b>Contents: Read and write</b>) und hier einmal pro Gerät eintragen. Er bleibt nur in diesem Browser gespeichert.</span>
+         <input type="password" name="t" autocomplete="off" placeholder="github_pat_…" aria-label="GitHub-Token"><div><button type="submit">Verbinden</button><button type="button" data-zu>Abbrechen</button></div>`;
+    el.append(f);
+    f.addEventListener("click", (e) => {
+      if (e.target.matches("[data-zu]")) f.remove();
+      if (e.target.matches("[data-trennen]")) { ls.del("kz:token"); f.remove(); zeige(); }
+    });
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const t = f.t.value.trim(); if (!t) return;
+      const r = await fetch(`https://api.github.com/repos/${REPO}`, { headers: { Authorization: "Bearer " + t } }).catch(() => null);
+      if (!r || !r.ok || !(await r.json()).permissions?.push) { f.querySelector("span").textContent = "Dieser Token hat keinen Schreibzugriff auf das Repository."; return; }
+      ls.set("kz:token", t); f.remove(); zeige("verbunden");
+    });
+  }
+
+  el.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-kz]"); if (b) aendern(+b.dataset.kz);
+    if (e.target.closest("[data-kz-sync]")) formular();
+  });
+  zeige();
+})();
